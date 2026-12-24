@@ -30,6 +30,8 @@ pub(super) struct SubprogramDetails {
 struct InlineFrame {
     die_depth: isize,
     node: InlineNode,
+    // Completed nodes after this index are the frame's direct children.
+    child_start: usize,
 }
 
 struct CallSiteFrame {
@@ -111,6 +113,7 @@ fn collect_descendants<R: Reader<Offset = usize>>(
         return Ok(result);
     }
     let root_depth = entry.depth();
+    let mut range_scratch = Vec::new();
     let mut inline_stack: Vec<InlineFrame> = Vec::new();
     let mut call_site_stack: Vec<CallSiteFrame> = Vec::new();
     while !entries.is_empty() {
@@ -163,6 +166,7 @@ fn collect_descendants<R: Reader<Offset = usize>>(
                 parent_ranges,
                 context.file_indices,
                 context.warnings,
+                &mut range_scratch,
             )?
             else {
                 continue;
@@ -172,6 +176,7 @@ fn collect_descendants<R: Reader<Offset = usize>>(
             inline_stack.push(InlineFrame {
                 die_depth: entry.depth(),
                 node,
+                child_start: result.inlines.len(),
             });
         }
     }
@@ -185,21 +190,12 @@ fn collect_descendants<R: Reader<Offset = usize>>(
     Ok(result)
 }
 
-fn finish_inline(stack: &mut Vec<InlineFrame>, roots: &mut Vec<InlineNode>) {
+fn finish_inline(stack: &mut Vec<InlineFrame>, completed: &mut Vec<InlineNode>) {
     let Some(mut frame) = stack.pop() else {
         return;
     };
-    frame.node.ranges.shrink_to_fit();
-    frame.node.name.shrink_to_fit();
-    frame.node.children.shrink_to_fit();
-    if let Some(parent) = stack.last_mut() {
-        if parent.node.children.is_empty() {
-            parent.node.children.reserve_exact(1);
-        }
-        parent.node.children.push(frame.node);
-    } else {
-        roots.push(frame.node);
-    }
+    frame.node.children = completed.split_off(frame.child_start);
+    completed.push(frame.node);
 }
 
 fn finish_call_sites(
@@ -224,21 +220,20 @@ fn make_inline_node<R: Reader<Offset = usize>>(
     parent_ranges: &[AddressRange],
     file_indices: &FileIndices,
     warnings: &mut Vec<ConversionWarning>,
+    valid_ranges: &mut Vec<AddressRange>,
 ) -> Result<Option<InlineNode>> {
     let Some(name) = resolve_name(dwarf, unit, entry, 0)? else {
         return Ok(None);
     };
     let mut ranges = dwarf.dwarf.die_ranges(unit, entry).map_err(gimli_error)?;
-    // Most inline instances have one range. Avoid growing to four entries and
-    // reallocating again when finish_inline shrinks the vector.
-    let mut valid_ranges = Vec::with_capacity(1);
+    valid_ranges.clear();
     while let Some(range) = ranges.next().map_err(gimli_error)? {
         let candidate = AddressRange::new(range.begin, range.end);
         if range.begin < range.end && candidate.is_contained_in(parent_ranges) {
             valid_ranges.push(candidate);
         }
     }
-    coalesce_ranges(&mut valid_ranges);
+    coalesce_ranges(valid_ranges);
     if valid_ranges.is_empty() {
         return Ok(None);
     }
@@ -267,7 +262,7 @@ fn make_inline_node<R: Reader<Offset = usize>>(
         0
     };
     Ok(Some(InlineNode {
-        ranges: valid_ranges,
+        ranges: valid_ranges.clone(),
         name,
         call_file,
         call_line,

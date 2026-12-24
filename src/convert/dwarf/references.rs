@@ -97,7 +97,6 @@ impl<'a, R: Reader<Offset = usize>> DwarfResolver<'a, R> {
         unit: &Unit<R>,
         offset: gimli::UnitOffset<usize>,
     ) -> Result<Rc<DebuggingInformationEntry<R>>> {
-        let mut input = unit.entries_raw(Some(offset)).map_err(gimli_error)?;
         let key = (unit.header.section(), unit.header.offset(), offset);
         let index = usize::try_from(
             self.entry_hasher.hash_one(key) & (ENTRY_CACHE_CAPACITY as u64).saturating_sub(1),
@@ -109,6 +108,7 @@ impl<'a, R: Reader<Offset = usize>> DwarfResolver<'a, R> {
         {
             return Ok(Rc::clone(entry));
         }
+        let mut input = unit.entries_raw(Some(offset)).map_err(gimli_error)?;
         if cached.is_empty() {
             cached.resize_with(ENTRY_CACHE_CAPACITY, || None);
         }
