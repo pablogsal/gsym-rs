@@ -1,7 +1,7 @@
 use std::hint::black_box;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput};
-use gsym::{Endian, GsymVersion};
+use gsym::{AddressRange, Endian, Function, GsymBuilder, GsymVersion, InlineNode};
 
 use super::fixture::{Shape, builder};
 
@@ -11,6 +11,7 @@ pub(crate) fn benchmarks(criterion: &mut Criterion) {
     formats(criterion);
     scaling(criterion);
     record_richness(criterion);
+    fragmented_inline_ranges(criterion);
 }
 
 fn formats(criterion: &mut Criterion) {
@@ -64,6 +65,39 @@ fn record_richness(criterion: &mut Criterion) {
             bencher.iter_batched(
                 || builder(GsymVersion::V1, Endian::Little, count, shape),
                 |builder| black_box(builder.to_bytes().expect("fixture writer must succeed")),
+                BatchSize::LargeInput,
+            );
+        });
+    }
+    group.finish();
+}
+
+fn fragmented_inline_ranges(criterion: &mut Criterion) {
+    let mut group = criterion.benchmark_group("writer/fragmented_inline_ranges");
+    for count in [1_000_u64, 10_000] {
+        let ranges: Vec<_> = (0..count)
+            .map(|i| AddressRange::new(4 * i, 4 * i + 2))
+            .collect();
+        let mut function = Function::new(AddressRange::new(0, 4 * count), b"function");
+        function.inline = Some(InlineNode {
+            ranges: ranges.clone(),
+            name: b"outer".to_vec(),
+            children: vec![InlineNode {
+                ranges,
+                name: b"inner".to_vec(),
+                ..InlineNode::default()
+            }],
+            ..InlineNode::default()
+        });
+        group.throughput(Throughput::Elements(count));
+        group.bench_function(BenchmarkId::from_parameter(count), |bencher| {
+            bencher.iter_batched(
+                || function.clone(),
+                |function| {
+                    let mut builder = GsymBuilder::new();
+                    builder.add_function(function).expect("valid inline ranges");
+                    black_box(builder.to_bytes().expect("valid function"))
+                },
                 BatchSize::LargeInput,
             );
         });

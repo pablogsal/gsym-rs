@@ -83,11 +83,10 @@ fn validate_semantics(
 
 fn validate_inline_ranges(node: &EncodedInlineNode, parents: &[crate::AddressRange]) -> Result<()> {
     if node.ranges.is_empty()
-        || node.ranges.iter().any(|range| {
-            !range.is_valid()
-                || range.is_empty()
-                || !parents.iter().any(|parent| parent.contains_range(*range))
-        })
+        || node
+            .ranges
+            .iter()
+            .any(|range| !range.is_valid() || range.is_empty() || !range.is_contained_in(parents))
     {
         return Err(crate::Error::InvalidFormat(
             "inline range is empty, reversed, or outside its parent",

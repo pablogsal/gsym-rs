@@ -108,10 +108,7 @@ fn validate_inline(node: &InlineNode, parents: &[AddressRange], depth: usize) ->
     }
     let mut previous_end = None;
     for range in &node.ranges {
-        if !range.is_valid()
-            || range.is_empty()
-            || !parents.iter().any(|parent| parent.contains_range(*range))
-        {
+        if !range.is_valid() || range.is_empty() || !range.is_contained_in(parents) {
             return Err(Error::InvalidModel(
                 "inline range is empty, reversed, or outside its parent",
             ));

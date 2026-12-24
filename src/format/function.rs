@@ -450,12 +450,11 @@ fn decode_inline(
             if child.ranges.is_empty() {
                 break;
             }
-            if child.ranges.iter().any(|range| {
-                !node
-                    .ranges
-                    .iter()
-                    .any(|parent| parent.contains_range(*range))
-            }) {
+            if child
+                .ranges
+                .iter()
+                .any(|range| !range.is_contained_in(&node.ranges))
+            {
                 return Err(Error::InvalidFormat(
                     "inline child range is outside its parent",
                 ));
@@ -491,12 +490,11 @@ fn encode_inline(
             ))?
             .start;
         for child in &node.children {
-            if child.ranges.iter().any(|range| {
-                !node
-                    .ranges
-                    .iter()
-                    .any(|parent| parent.contains_range(*range))
-            }) {
+            if child
+                .ranges
+                .iter()
+                .any(|range| !range.is_contained_in(&node.ranges))
+            {
                 return Err(Error::InvalidModel(
                     "inline child range is outside its parent",
                 ));

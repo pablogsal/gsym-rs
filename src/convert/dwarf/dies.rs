@@ -234,11 +234,7 @@ fn make_inline_node<R: Reader<Offset = usize>>(
     let mut valid_ranges = Vec::with_capacity(1);
     while let Some(range) = ranges.next().map_err(gimli_error)? {
         let candidate = AddressRange::new(range.begin, range.end);
-        if range.begin < range.end
-            && parent_ranges
-                .iter()
-                .any(|parent| parent.contains_range(candidate))
-        {
+        if range.begin < range.end && candidate.is_contained_in(parent_ranges) {
             valid_ranges.push(candidate);
         }
     }
