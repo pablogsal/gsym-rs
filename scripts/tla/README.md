@@ -53,3 +53,13 @@ TLC compares the address and line deltas for every special opcode in the
 limited to one byte. Width 256 represents all larger widths. Each exceeds
 the largest adjusted opcode, so the quotient is zero and the remainder is
 the adjusted opcode.
+
+# Inline tree traversal
+
+Run the same command with `InlineStack` in place of `Population`.
+The model follows up to six inline calls, each with one or two ranges.
+It compares the [importer's](../../src/convert/dwarf/dies.rs) list of
+completed children with the list derived from their original parent IDs.
+It also checks that the [verifier](../../src/reader/verify.rs) restores
+the parent's ranges after each child. The model tracks the owner of each
+range. The containment model covers the address comparisons.
