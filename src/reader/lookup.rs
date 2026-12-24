@@ -488,7 +488,7 @@ fn skip_inline_children(
             }
         }
         let has_children = cursor.read_u8()? != 0;
-        let _ = cursor.read_uint(string_offset_size)?;
+        cursor.take(usize::from(string_offset_size))?;
         let _ = read_uleb(cursor)?;
         let _ = read_uleb(cursor)?;
         if has_children {

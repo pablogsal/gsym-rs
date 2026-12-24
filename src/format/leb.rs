@@ -9,13 +9,13 @@ const MAXIMUM_BITS: u8 = 64;
 pub(crate) fn read_uleb(cursor: &mut Cursor<'_>) -> Result<u64> {
     if let Some((&first, rest)) = cursor.remaining_bytes().split_first() {
         if first < 0x80 {
-            cursor.take(1)?;
+            cursor.take_array::<1>()?;
             return Ok(u64::from(first));
         }
         if let Some(&second) = rest.first()
             && second < 0x80
         {
-            cursor.take(2)?;
+            cursor.take_array::<2>()?;
             return Ok(u64::from(first & 0x7f) | (u64::from(second) << 7));
         }
     }
