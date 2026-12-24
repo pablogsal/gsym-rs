@@ -1,4 +1,4 @@
-use std::num::NonZeroU64;
+use std::num::NonZeroU8;
 
 use crate::endian::{Cursor, Encoder, Endian};
 use crate::error::{Error, Result};
@@ -41,7 +41,7 @@ pub(crate) fn lookup(
     Ok(result)
 }
 
-fn parse(
+pub(crate) fn parse(
     cursor: &mut Cursor<'_>,
     base: u64,
     mut row_callback: impl FnMut(LineEntry) -> bool,
@@ -91,11 +91,11 @@ fn parse(
                 row.line = add_line_delta(row.line, read_sleb(cursor)?)?;
             }
             special => {
-                let adjusted = u64::from(special.saturating_sub(FIRST_SPECIAL));
+                let adjusted = special.saturating_sub(FIRST_SPECIAL);
                 let line_delta = minimum_delta
-                    .checked_add_unsigned(adjusted % line_range)
+                    .checked_add(i64::from(adjusted % line_range))
                     .ok_or(Error::Overflow("line-table line delta"))?;
-                let address_delta = adjusted / line_range;
+                let address_delta = u64::from(adjusted / line_range);
                 row.line = add_line_delta(row.line, line_delta)?;
                 row.address = row
                     .address
@@ -109,7 +109,7 @@ fn parse(
     }
 }
 
-fn special_line_range(minimum: i64, maximum: i64) -> Result<NonZeroU64> {
+fn special_line_range(minimum: i64, maximum: i64) -> Result<NonZeroU8> {
     if maximum < minimum {
         return Err(Error::InvalidFormat(
             "line-table maximum delta precedes minimum delta",
@@ -118,11 +118,13 @@ fn special_line_range(minimum: i64, maximum: i64) -> Result<NonZeroU64> {
     let span = maximum
         .checked_sub(minimum)
         .ok_or(Error::Overflow("line-table delta range"))?;
-    Ok(NonZeroU64::MIN.saturating_add(span.unsigned_abs()))
+    // The adjusted opcode is at most 251. Any larger divisor gives the
+    // same zero address delta and leaves the whole opcode as the remainder.
+    Ok(NonZeroU8::MIN.saturating_add(u8::try_from(span).unwrap_or(u8::MAX)))
 }
 
 fn add_line_delta(line: u32, delta: i64) -> Result<u32> {
-    let value = i128::from(line).saturating_add(i128::from(delta));
+    let value = i64::from(line).saturating_add(delta);
     u32::try_from(value).map_err(|_| {
         Error::malformed(
             "line table",

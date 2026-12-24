@@ -346,7 +346,7 @@ fn string_offset_width(size: u8) -> Result<NonZeroUsize> {
         })
 }
 
-fn decode_ranges(cursor: &mut Cursor<'_>, base: u64) -> Result<Vec<AddressRange>> {
+fn decode_ranges(cursor: &mut Cursor<'_>, base: u64, ranges: &mut Vec<AddressRange>) -> Result<()> {
     let count = read_uleb(cursor)?;
     let count = usize::try_from(count).map_err(|_| Error::Overflow("address-range count"))?;
     if count > cursor.remaining() / 2 {
@@ -354,7 +354,8 @@ fn decode_ranges(cursor: &mut Cursor<'_>, base: u64) -> Result<Vec<AddressRange>
             "address-range count exceeds remaining input",
         ));
     }
-    let mut ranges: Vec<AddressRange> = Vec::with_capacity(count);
+    ranges.reserve_exact(count);
+    let mut previous_end = None;
     for _ in 0..count {
         let start = base
             .checked_add(read_uleb(cursor)?)
@@ -362,17 +363,15 @@ fn decode_ranges(cursor: &mut Cursor<'_>, base: u64) -> Result<Vec<AddressRange>
         let end = start
             .checked_add(read_uleb(cursor)?)
             .ok_or(Error::Overflow("address range end"))?;
-        let range = AddressRange::new(start, end);
-        if let Some(previous) = ranges.last()
-            && range.start < previous.end
-        {
+        if previous_end.is_some_and(|previous| start < previous) {
             return Err(Error::InvalidFormat(
                 "address ranges overlap or are not sorted",
             ));
         }
-        ranges.push(range);
+        ranges.push(AddressRange::new(start, end));
+        previous_end = Some(end);
     }
-    Ok(ranges)
+    Ok(())
 }
 
 fn encode_ranges(ranges: &[AddressRange], output: &mut Encoder, base: u64) -> Result<()> {
@@ -402,23 +401,33 @@ fn encode_ranges(ranges: &[AddressRange], output: &mut Encoder, base: u64) -> Re
     Ok(())
 }
 
-fn decode_inline(
+pub(crate) struct InlineHeader {
+    pub(crate) has_children: bool,
+    pub(crate) name: u64,
+    pub(crate) call_file: u32,
+    pub(crate) call_line: u32,
+}
+
+/// Appends this node's ranges and reads its fields. A zero count ends a child list.
+pub(crate) fn read_inline_header(
     cursor: &mut Cursor<'_>,
     string_offset_size: u8,
     base: u64,
     depth: usize,
-) -> Result<EncodedInlineNode> {
+    ranges: &mut Vec<AddressRange>,
+) -> Result<Option<InlineHeader>> {
     check_inline_depth(depth)?;
-    let ranges = decode_ranges(cursor, base)?;
-    if ranges.is_empty() {
-        return Ok(EncodedInlineNode::default());
+    let start = ranges.len();
+    decode_ranges(cursor, base, ranges)?;
+    if ranges.len() == start {
+        return Ok(None);
     }
     let has_children = cursor.read_u8()? != 0;
     let name = cursor.read_uint(string_offset_size)?;
     let call_file = read_uleb(cursor)?;
     let call_line = read_uleb(cursor)?;
-    let mut node = EncodedInlineNode {
-        ranges,
+    Ok(Some(InlineHeader {
+        has_children,
         name,
         call_file: u32::try_from(call_file).map_err(|_| Error::OutOfRange {
             field: "inline call-file index",
@@ -430,9 +439,28 @@ fn decode_inline(
             value: call_line,
             max: u64::from(u32::MAX),
         })?,
+    }))
+}
+
+fn decode_inline(
+    cursor: &mut Cursor<'_>,
+    string_offset_size: u8,
+    base: u64,
+    depth: usize,
+) -> Result<EncodedInlineNode> {
+    let mut ranges = Vec::new();
+    let Some(header) = read_inline_header(cursor, string_offset_size, base, depth, &mut ranges)?
+    else {
+        return Ok(EncodedInlineNode::default());
+    };
+    let mut node = EncodedInlineNode {
+        ranges,
+        name: header.name,
+        call_file: header.call_file,
+        call_line: header.call_line,
         children: Vec::new(),
     };
-    if has_children {
+    if header.has_children {
         let child_base = node
             .ranges
             .first()
@@ -450,12 +478,11 @@ fn decode_inline(
             if child.ranges.is_empty() {
                 break;
             }
-            if child.ranges.iter().any(|range| {
-                !node
-                    .ranges
-                    .iter()
-                    .any(|parent| parent.contains_range(*range))
-            }) {
+            if child
+                .ranges
+                .iter()
+                .any(|range| !range.is_contained_in(&node.ranges))
+            {
                 return Err(Error::InvalidFormat(
                     "inline child range is outside its parent",
                 ));
@@ -491,12 +518,11 @@ fn encode_inline(
             ))?
             .start;
         for child in &node.children {
-            if child.ranges.iter().any(|range| {
-                !node
-                    .ranges
-                    .iter()
-                    .any(|parent| parent.contains_range(*range))
-            }) {
+            if child
+                .ranges
+                .iter()
+                .any(|range| !range.is_contained_in(&node.ranges))
+            {
                 return Err(Error::InvalidModel(
                     "inline child range is outside its parent",
                 ));

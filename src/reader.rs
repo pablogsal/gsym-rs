@@ -2,6 +2,7 @@ mod function;
 mod layout;
 mod lookup;
 mod owned;
+mod verify;
 
 use std::fmt;
 use std::path::Path;
@@ -13,7 +14,6 @@ use zerocopy::{FromBytes, Immutable, KnownLayout};
 use crate::GsymVersion;
 use crate::endian::{Cursor, Endian};
 use crate::error::{Error, Result};
-use crate::format::function::EncodedFunction;
 use crate::model::{AddressRange, FileIndex};
 
 pub use function::{FunctionRef, Functions};
@@ -449,12 +449,14 @@ impl<D: AsRef<[u8]>> Gsym<D> {
     /// # Ok::<(), gsym::Error>(())
     /// ```
     pub fn verify(&self) -> Result<VerifyReport> {
-        self.verify_with(|_, _| Ok(()))
+        let mut ranges = Vec::new();
+        self.verify_with(|reference, files| verify::function(reference, files, &mut ranges))
     }
 
     pub(crate) fn decode_all_verified(&self) -> Result<(VerifyReport, Vec<crate::Function>)> {
         let mut functions = Vec::with_capacity(self.layout.address_count as usize);
-        let report = self.verify_with(|reference, encoded| {
+        let report = self.verify_with(|reference, files| {
+            let encoded = verify::decode(reference, files)?;
             functions.push(owned::decode_validated(reference, encoded)?);
             Ok(())
         })?;
@@ -463,7 +465,7 @@ impl<D: AsRef<[u8]>> Gsym<D> {
 
     fn verify_with(
         &self,
-        mut visitor: impl FnMut(&FunctionRef<'_>, EncodedFunction) -> Result<()>,
+        mut verify_function: impl FnMut(&FunctionRef<'_>, &mut [bool]) -> Result<()>,
     ) -> Result<VerifyReport> {
         if self
             .data
@@ -494,9 +496,7 @@ impl<D: AsRef<[u8]>> Gsym<D> {
             }
             previous = Some(address);
             let function = self.function(index)?;
-            let decoded = function.decode_encoded()?;
-            owned::validate(&function, &decoded, &mut verified_files)?;
-            visitor(&function, decoded)?;
+            verify_function(&function, &mut verified_files)?;
         }
         for (index, verified) in (0..self.layout.file_count).zip(verified_files) {
             if !verified {

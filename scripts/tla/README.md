@@ -35,3 +35,31 @@ which unit supplies the relocated bases and counts successful split imports.
 
 The model starts with the outcome of each lookup. It excludes fatal parse
 errors. The Rust compiler checks the lifetimes of the borrowed sections.
+
+# Inline range containment
+
+Run the same command with `Containment` in place of `Population`.
+TLC compares the [range search](../../src/model.rs) with a full scan.
+It checks every list of up to four sorted, disjoint parent ranges with
+endpoints from 0 through 5. It includes touching and empty ranges, gaps,
+and all child endpoints, including reversed pairs. The model assumes that
+`partition_point` returns the length of the matching prefix.
+
+# Special line opcodes
+
+Run the same command with `LineOpcode` in place of `Population`.
+TLC compares the address and line deltas for every special opcode in the
+[line reader](../../src/format/line.rs) before and after the divisor is
+limited to one byte. Width 256 represents all larger widths. Each exceeds
+the largest adjusted opcode, so the quotient is zero and the remainder is
+the adjusted opcode.
+
+# Inline tree traversal
+
+Run the same command with `InlineStack` in place of `Population`.
+The model follows up to six inline calls, each with one or two ranges.
+It compares the [importer's](../../src/convert/dwarf/dies.rs) list of
+completed children with the list derived from their original parent IDs.
+It also checks that the [verifier](../../src/reader/verify.rs) restores
+the parent's ranges after each child. The model tracks the owner of each
+range. The containment model covers the address comparisons.

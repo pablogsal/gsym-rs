@@ -240,6 +240,29 @@ fn inline_ranges_and_sibling_terminators_match_llvm() {
 }
 
 #[test]
+fn fragmented_range_search_matches_linear_containment() {
+    let parents = [
+        AddressRange::new(1, 3),
+        AddressRange::new(3, 3),
+        AddressRange::new(3, 5),
+        AddressRange::new(7, 9),
+    ];
+    for count in 0..=parents.len() {
+        let (ranges, _) = parents.split_at(count);
+        for start in 0..=10 {
+            for end in 0..=10 {
+                let child = AddressRange::new(start, end);
+                assert_eq!(
+                    child.is_contained_in(ranges),
+                    ranges.iter().any(|parent| parent.contains_range(child)),
+                    "{child:?} in {ranges:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn inline_address_ranges_handle_zero_one_and_many() {
     for endian in ENDIANS {
         for width in STRING_WIDTHS {

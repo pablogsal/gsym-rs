@@ -71,6 +71,19 @@ impl AddressRange {
     pub const fn contains_range(self, other: Self) -> bool {
         self.is_valid() && other.is_valid() && self.start <= other.start && other.end <= self.end
     }
+
+    /// The parent ranges must be sorted and disjoint. It is sufficient to check
+    /// the last range that starts at or before this one.
+    pub(crate) fn is_contained_in(self, parents: &[Self]) -> bool {
+        if let [parent] = parents {
+            return parent.contains_range(self);
+        }
+        let end = parents.partition_point(|parent| parent.start <= self.start);
+        let (candidates, _) = parents.split_at(end);
+        candidates
+            .last()
+            .is_some_and(|parent| parent.contains_range(self))
+    }
 }
 
 /// A source file split into directory and basename, as GSYM stores it.
