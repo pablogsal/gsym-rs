@@ -98,6 +98,13 @@ fn v1_layout_matches_reference_tables_and_rejects_bad_string_ranges() {
     assert_eq!(layout.string_table, 136..303);
     assert_eq!(layout.function_info_offset, 303);
 
+    let mut misaligned = header.clone();
+    misaligned.address_offset_size = 0;
+    assert!(matches!(
+        misaligned.layout(400),
+        Err(Error::Overflow("v1 address-table alignment"))
+    ));
+
     let mut overlapping = header.clone();
     overlapping.string_table_offset = 100;
     assert!(overlapping.layout(400).is_err());
