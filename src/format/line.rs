@@ -41,7 +41,7 @@ pub(crate) fn lookup(
     Ok(result)
 }
 
-fn parse(
+pub(crate) fn parse(
     cursor: &mut Cursor<'_>,
     base: u64,
     mut row_callback: impl FnMut(LineEntry) -> bool,

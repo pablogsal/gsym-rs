@@ -113,7 +113,7 @@ fn validate_inline(
     Ok(())
 }
 
-fn verify_file(
+pub(super) fn verify_file(
     reference: &FunctionRef<'_>,
     index: crate::FileIndex,
     verified: &mut [bool],
