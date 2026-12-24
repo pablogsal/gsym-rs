@@ -48,11 +48,14 @@ impl<'data> Cursor<'data> {
     }
 
     pub(crate) fn at(bytes: &'data [u8], endian: Endian, position: usize) -> Result<Self> {
-        Ok(Self {
-            bytes: bytes.get(position..).ok_or(Error::InvalidOffset {
+        let Some(bytes) = bytes.get(position..) else {
+            return Err(Error::InvalidOffset {
                 offset: position as u64,
                 input_len: bytes.len(),
-            })?,
+            });
+        };
+        Ok(Self {
+            bytes,
             position,
             endian,
         })
@@ -81,10 +84,9 @@ impl<'data> Cursor<'data> {
 
     #[inline]
     pub(crate) fn take(&mut self, count: usize) -> Result<&'data [u8]> {
-        let end = self
-            .position
-            .checked_add(count)
-            .ok_or(Error::Overflow("cursor end offset"))?;
+        let Some(end) = self.position.checked_add(count) else {
+            return Err(Error::Overflow("cursor end offset"));
+        };
         let (bytes, rest) = self
             .bytes
             .split_at_checked(count)
