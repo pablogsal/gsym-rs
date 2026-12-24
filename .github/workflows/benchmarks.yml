@@ -35,15 +35,15 @@ jobs:
 
       - uses: moonrepo/setup-rust@abb2d32350334249b178c401e5ec5836e0cd88d3 # v1.3.0
         with:
-          channel: 1.97.1
+          channel: 1.101.0
           cache-target: release
-          bins: cargo-codspeed@5.0.1
+          bins: cargo-codspeed@6.2.0
 
       - name: Build benchmark targets
         run: cargo codspeed build --all-features
 
       - name: Measure and report benchmarks
-        uses: CodSpeedHQ/action@4296e51e7041e24dadb86d1d6e8b9320d223dbe8 # v5.0.3
+        uses: CodSpeedHQ/action@01e9a8a1ba73bc29137fe35fcee980e6c565fe16 # v5.8.3
         with:
           mode: simulation
           run: cargo codspeed run
