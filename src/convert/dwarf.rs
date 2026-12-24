@@ -35,8 +35,22 @@ use crate::{ElfInputKind, Error, GsymBuilder, Result};
 
 const DW_AT_LLVM_STMT_SEQUENCE: gimli::DwAt = gimli::DwAt(0x3e0c);
 
-type SectionReader<'data, 'relocations> =
-    RelocateReader<EndianSlice<'data, RunTimeEndian>, &'relocations DwarfRelocations>;
+type SectionReader<'a> = RelocateReader<EndianSlice<'a, RunTimeEndian>, &'a DwarfRelocations>;
+
+struct DwarfSource<'data> {
+    sections: DwarfSections<SectionData<'data>>,
+    supplementary: Option<DwarfSections<SectionData<'data>>>,
+    endian: RunTimeEndian,
+}
+
+type LooseDwo = (DwarfSections<SectionData<'static>>, RunTimeEndian);
+
+fn section_reader<'a>(section: &'a SectionData<'_>, endian: RunTimeEndian) -> SectionReader<'a> {
+    RelocateReader::new(
+        EndianSlice::new(&section.data, endian),
+        &section.relocations,
+    )
+}
 
 fn runtime_endian(file: &object::File<'_>) -> RunTimeEndian {
     if file.is_little_endian() {
@@ -49,13 +63,8 @@ fn runtime_endian(file: &object::File<'_>) -> RunTimeEndian {
 fn borrow_dwarf<'a>(
     sections: &'a DwarfSections<SectionData<'_>>,
     endian: RunTimeEndian,
-) -> Dwarf<SectionReader<'a, 'a>> {
-    let mut dwarf = sections.borrow(|section| {
-        RelocateReader::new(
-            EndianSlice::new(section.data.as_ref(), endian),
-            &section.relocations,
-        )
-    });
+) -> Dwarf<SectionReader<'a>> {
+    let mut dwarf = sections.borrow(|section| section_reader(section, endian));
     // References can revisit even a unit with its own abbreviation table.
     // Gimli's cache lookups do not populate the cache on a miss.
     dwarf.populate_abbreviations_cache(AbbreviationsCacheStrategy::All);
@@ -130,12 +139,15 @@ pub(super) fn import_dwarf(request: DwarfImport<'_, '_>) -> Result<()> {
         warnings,
     } = request;
     let endian = runtime_endian(file);
-    let sections = DwarfSections::load(|id| load_section(file, id, layout))?;
-    let supplementary_sections = supplementary
-        .map(|file| DwarfSections::load(|id| load_section(file, id, layout)))
-        .transpose()?;
-    let mut dwarf = borrow_dwarf(&sections, endian);
-    if let Some(sections) = &supplementary_sections {
+    let source = DwarfSource {
+        sections: DwarfSections::load(|id| load_section(file, id, layout))?,
+        supplementary: supplementary
+            .map(|file| DwarfSections::load(|id| load_section(file, id, layout)))
+            .transpose()?,
+        endian,
+    };
+    let mut dwarf = borrow_dwarf(&source.sections, endian);
+    if let Some(sections) = &source.supplementary {
         dwarf.set_sup(borrow_dwarf(sections, endian));
     }
     let package_endian = dwp.map(runtime_endian);
@@ -148,12 +160,7 @@ pub(super) fn import_dwarf(request: DwarfImport<'_, '_>) -> Result<()> {
         .zip(package_endian)
         .map(|(sections, endian)| {
             sections.borrow(
-                |section| {
-                    RelocateReader::new(
-                        EndianSlice::new(section.data.as_ref(), endian),
-                        &section.relocations,
-                    )
-                },
+                |section| section_reader(section, endian),
                 RelocateReader::new(EndianSlice::new(&[], endian), &empty_relocations),
             )
         })
@@ -177,11 +184,10 @@ pub(super) fn import_dwarf(request: DwarfImport<'_, '_>) -> Result<()> {
             let mut failures = Vec::new();
             if let DwoResolver::Filesystem { base } = dwo_resolver {
                 match try_import_loose_dwo(
-                    &dwarf,
+                    load_dwo(&dwarf, &unit, dwo_id, base, layout),
+                    &source,
                     &unit,
                     dwo_id,
-                    base,
-                    layout,
                     &skeleton_lines,
                     &mut context,
                 )? {
@@ -232,22 +238,28 @@ pub(super) fn import_dwarf(request: DwarfImport<'_, '_>) -> Result<()> {
     Ok(())
 }
 
-fn try_import_loose_dwo<'data, 'relocations>(
-    parent: &Dwarf<SectionReader<'data, 'relocations>>,
-    skeleton_unit: &Unit<SectionReader<'data, 'relocations>>,
+fn try_import_loose_dwo(
+    loaded: Result<Option<LooseDwo>>,
+    source: &DwarfSource<'_>,
+    skeleton_unit: &Unit<SectionReader<'_>>,
     dwo_id: gimli::DwoId,
-    base: &Path,
-    layout: &AddressLayout,
     skeleton_lines: &UnitLines,
     context: &mut ImportContext<'_>,
 ) -> Result<LooseDwoImport> {
-    let (sections, endian) = match load_dwo(parent, skeleton_unit, dwo_id, base, layout) {
+    let (sections, endian) = match loaded {
         Ok(Some(dwo)) => dwo,
         Ok(None) => return Ok(LooseDwoImport::Unavailable),
         Err(error) => return Ok(LooseDwoImport::Failed(format!("DWO: {error}").into())),
     };
     let mut dwo = borrow_dwarf(&sections, endian);
-    dwo.make_dwo(parent);
+    // RelocateReader is invariant in its input lifetime. Borrow the parent
+    // sections again for the lifetime of this DWO, without rebuilding its cache.
+    let parent = source
+        .sections
+        .borrow_with_sup(source.supplementary.as_ref(), |section| {
+            section_reader(section, source.endian)
+        });
+    dwo.make_dwo(&parent);
     let split_unit = match find_split_unit(&dwo, dwo_id) {
         Ok(unit) => unit,
         Err(error) => return Ok(LooseDwoImport::Failed(format!("DWO: {error}").into())),
@@ -283,14 +295,20 @@ fn find_split_unit<R: Reader<Offset = usize>>(
     })
 }
 
-fn import_split_unit_for_skeleton<R: Reader<Offset = usize>>(
+fn import_split_unit_for_skeleton<R: Reader<Offset = usize>, S: Reader<Offset = usize>>(
     dwarf: &Dwarf<R>,
     mut split_unit: Unit<R>,
-    skeleton_unit: &Unit<R>,
+    skeleton_unit: &Unit<S>,
     skeleton_lines: &UnitLines,
     context: &mut ImportContext<'_>,
 ) -> Result<()> {
-    split_unit.copy_relocated_attributes(skeleton_unit);
+    // Match gimli's Unit::copy_relocated_attributes across reader lifetimes.
+    // DWARF 5 stores the range-list base in the split unit itself.
+    split_unit.low_pc = skeleton_unit.low_pc;
+    split_unit.addr_base = skeleton_unit.addr_base;
+    if split_unit.header.version() < 5 {
+        split_unit.rnglists_base = skeleton_unit.rnglists_base;
+    }
     import_split_unit(dwarf, &mut split_unit, skeleton_lines, context)?;
     context.stats.split_dwarf_units = context.stats.split_dwarf_units.saturating_add(1);
     Ok(())
@@ -496,7 +514,7 @@ fn load_dwo<R: Reader<Offset = usize>>(
     expected_id: gimli::DwoId,
     base: &Path,
     layout: &AddressLayout,
-) -> Result<Option<(DwarfSections<SectionData<'static>>, RunTimeEndian)>> {
+) -> Result<Option<LooseDwo>> {
     let Some(name) = unit.dwo_name().map_err(gimli_error)? else {
         return Ok(None);
     };
@@ -544,7 +562,7 @@ fn parse_dwo(
     path: &Path,
     expected_id: gimli::DwoId,
     layout: &AddressLayout,
-) -> Result<(DwarfSections<SectionData<'static>>, RunTimeEndian)> {
+) -> Result<LooseDwo> {
     let file = object::File::parse(bytes).map_err(|source| Error::ElfParse {
         input: ElfInputKind::Dwo,
         source: crate::ParserError::object(source),
@@ -552,12 +570,7 @@ fn parse_dwo(
     let endian = runtime_endian(&file);
     let sections = DwarfSections::load(|id| load_dwo_section_owned(&file, id, layout))?;
     let (saw_unit, found) = {
-        let borrowed = sections.borrow(|section| {
-            RelocateReader::new(
-                EndianSlice::new(section.data.as_ref(), endian),
-                &section.relocations,
-            )
-        });
+        let borrowed = sections.borrow(|section| section_reader(section, endian));
         let mut found = false;
         let mut saw_unit = false;
         let mut headers = borrowed.units();
