@@ -25,3 +25,13 @@ publication. Any object can qualify for pruning and any staging file can be
 old enough to scrub. Time can expire a failure at any step. The checks cover
 safety in this model. They do not establish progress, power-loss durability,
 or agreement between the model and the Rust code.
+
+# Split DWARF
+
+Run the command above with `SplitDwarf` in place of `Population`.
+The model follows [one skeleton](../../src/convert/dwarf.rs) through loose
+file lookup, package lookup, and fallback. It covers DWARF 4 and 5. It checks
+which unit supplies the relocated bases and counts successful split imports.
+
+The model starts with the outcome of each lookup. It excludes fatal parse
+errors. The Rust compiler checks the lifetimes of the borrowed sections.

@@ -518,19 +518,22 @@ fn package_dwo_files(dwo_files: &[std::path::PathBuf], output: &std::path::Path)
 }
 
 #[test]
-fn imports_multi_unit_dwarf4_and_dwarf5_packages() {
+fn loose_and_packaged_units_agree_for_dwarf4_and_dwarf5() {
     for dwarf_version in ["-gdwarf-4", "-gdwarf-5"] {
         let directory = tempfile::tempdir().unwrap();
         let (image, dwo_files) = compile_split_units(directory.path(), dwarf_version);
+        let converter = ElfConverter::new(dwarf_only_options());
+        let loose = converter.convert_path(&image).unwrap();
+        assert_eq!(loose.stats.split_dwarf_units, 2);
         let dwp = image.with_extension("dwp");
         package_dwo_files(&dwo_files, &dwp);
         for dwo in dwo_files {
             std::fs::rename(&dwo, dwo.with_extension("dwo.unavailable")).unwrap();
         }
 
-        let report = ElfConverter::new(dwarf_only_options())
-            .convert_path(&image)
-            .unwrap();
+        let report = converter.convert_path(&image).unwrap();
+        assert_eq!(report.stats.split_dwarf_units, 2);
+        assert_eq!(loose.builder.functions(), report.builder.functions());
         let first = report
             .builder
             .functions()
