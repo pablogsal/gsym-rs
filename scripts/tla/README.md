@@ -35,3 +35,12 @@ which unit supplies the relocated bases and counts successful split imports.
 
 The model starts with the outcome of each lookup. It excludes fatal parse
 errors. The Rust compiler checks the lifetimes of the borrowed sections.
+
+# Inline range containment
+
+Run the same command with `Containment` in place of `Population`.
+TLC compares the [range search](../../src/model.rs) with a full scan.
+It checks every list of up to four sorted, disjoint parent ranges with
+endpoints from 0 through 5. It includes touching and empty ranges, gaps,
+and all child endpoints, including reversed pairs. The model assumes that
+`partition_point` returns the length of the matching prefix.
