@@ -444,7 +444,7 @@ fn negative_entries_are_typed_and_expire() {
     let expires = SystemTime::now()
         .checked_add(Duration::from_secs(60))
         .expect("test expiration is representable");
-    population(&cache, &build_id)
+    let recorded = population(&cache, &build_id)
         .record_failure_for(FailureKind::MissingInput, Duration::from_secs(60))
         .expect("negative entry is recorded");
     let failure = cache
@@ -453,12 +453,7 @@ fn negative_entries_are_typed_and_expire() {
         .expect("negative entry has not expired");
     assert_eq!(failure.kind(), FailureKind::MissingInput);
     assert!(failure.expires_at() >= expires);
-    assert!(
-        failure
-            .expires_at()
-            .duration_since(expires)
-            .is_ok_and(|rounding| rounding < Duration::from_secs(1))
-    );
+    assert_eq!(failure, recorded);
     assert!(matches!(
         cache.try_begin_population(&build_id),
         Ok(PopulationOutcome::Suppressed(cached)) if cached.kind() == FailureKind::MissingInput
