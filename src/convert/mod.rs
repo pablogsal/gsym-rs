@@ -1,8 +1,8 @@
+//! Linux ELF and DWARF conversion support.
 //!
-//! [`ElfConverter`](crate::convert::ElfConverter) reads an ELF image, imports
-//! its `STT_FUNC` symbols and DWARF subprogram information, and returns a
-//! populated [`GsymBuilder`] rather than finished bytes, so
-//! the model can be inspected or edited before an encoding is chosen.
+//! [`ElfConverter`] imports `STT_FUNC` symbols and DWARF subprograms from an ELF
+//! image. It returns a populated [`GsymBuilder`](crate::GsymBuilder). You can
+//! inspect or edit the model before you choose an encoding.
 //!
 //! ```no_run
 //! use gsym::convert::ElfConverter;
@@ -17,17 +17,13 @@
 //! build-ID trees, debuginfod when it is configured, embedded
 //! `.gnu_debugdata`, supplementary `.gnu_debugaltlink` objects, and split
 //! DWARF. [`convert`](crate::convert::ElfConverter::convert) takes
-//! caller-supplied [`ElfInputs`](crate::convert::ElfInputs) instead and
-//! searches for nothing.
+//! [`ElfInputs`] from the caller and skips discovery.
 //!
-//! Conversion is lenient. Anything unusable is skipped, counted in
-//! [`ConversionStats`](crate::convert::ConversionStats), and explained in a
-//! [`ConversionWarning`](crate::convert::ConversionWarning), so one bad
-//! compilation unit does not fail the whole file. Errors are reserved for input
-//! that cannot be used at all, such as a malformed image or a companion file
-//! belonging to a different build.
+//! The converter records skipped data in [`ConversionStats`] and explains
+//! each omission in a [`ConversionWarning`]. It returns an error if it cannot
+//! use the input, for example if a companion file belongs to a different build.
 //!
-//! See [`docs::conversion`] for the full guide.
+//! See the [conversion guide](crate::docs::conversion) for details.
 
 mod diagnostic;
 mod dwarf;

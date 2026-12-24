@@ -303,30 +303,6 @@ fn failure_expiration(lifetime: Duration, now: SystemTime) -> Result<(u64, Syste
     Ok((expires, rounded))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{MAX_FAILURE_TTL, failure_expiration};
-    use crate::Error;
-    use std::time::{Duration, UNIX_EPOCH};
-
-    #[test]
-    fn failure_expiration_rounds_up_without_accepting_invalid_lifetimes() {
-        let now = UNIX_EPOCH + Duration::from_secs(10);
-        assert!(matches!(
-            failure_expiration(Duration::from_millis(1), now),
-            Ok((11, expiration)) if expiration == UNIX_EPOCH + Duration::from_secs(11)
-        ));
-        assert!(matches!(
-            failure_expiration(Duration::ZERO, now),
-            Err(Error::InvalidFailureTtl { .. })
-        ));
-        assert!(matches!(
-            failure_expiration(MAX_FAILURE_TTL + Duration::from_secs(1), now),
-            Err(Error::InvalidFailureTtl { .. })
-        ));
-    }
-}
-
 /// Outcome of trying to acquire population ownership.
 #[derive(Debug)]
 #[must_use]
@@ -778,5 +754,29 @@ pub(crate) fn try_lock_file(
         Ok(()) => Ok(Some(file)),
         Err(source) if source == rustix::io::Errno::WOULDBLOCK => Ok(None),
         Err(source) => Err(io_error(description, path, io::Error::from(source))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_FAILURE_TTL, failure_expiration};
+    use crate::Error;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn failure_expiration_rounds_up_without_accepting_invalid_lifetimes() {
+        let now = UNIX_EPOCH + Duration::from_secs(10);
+        assert!(matches!(
+            failure_expiration(Duration::from_millis(1), now),
+            Ok((11, expiration)) if expiration == UNIX_EPOCH + Duration::from_secs(11)
+        ));
+        assert!(matches!(
+            failure_expiration(Duration::ZERO, now),
+            Err(Error::InvalidFailureTtl { .. })
+        ));
+        assert!(matches!(
+            failure_expiration(MAX_FAILURE_TTL + Duration::from_secs(1), now),
+            Err(Error::InvalidFailureTtl { .. })
+        ));
     }
 }

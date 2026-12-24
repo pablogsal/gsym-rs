@@ -157,7 +157,6 @@ mod writer;
 
 #[cfg(feature = "convert")]
 #[cfg_attr(docsrs, doc(cfg(feature = "convert")))]
-/// Linux ELF and DWARF conversion support.
 pub mod convert;
 #[cfg(feature = "mmap")]
 #[expect(

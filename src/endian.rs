@@ -95,16 +95,13 @@ impl<'data> Cursor<'data> {
 
     pub(crate) fn take_array<const N: usize>(&mut self) -> Result<[u8; N]> {
         let offset = self.position;
-        let remaining = self.remaining();
-        let bytes = self
-            .bytes
-            .get(offset..)
-            .and_then(<[u8]>::first_chunk::<N>)
-            .ok_or(Error::UnexpectedEof {
+        let Some(bytes) = self.bytes.get(offset..).and_then(<[u8]>::first_chunk::<N>) else {
+            return Err(Error::UnexpectedEof {
                 offset,
                 needed: N,
-                remaining,
-            })?;
+                remaining: self.remaining(),
+            });
+        };
         self.position = offset.saturating_add(N);
         Ok(*bytes)
     }

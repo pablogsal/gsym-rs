@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version=0.5.9
+version=0.5.10
 case "$(uname -m)" in
   x86_64)
     target=x86_64-unknown-linux-gnu
-    checksum=fb8dbee9f182173e062a64a387b21a0badc6fab8b2abf9294973f012972bf6d8
+    checksum=2e4ef64a53c0a38d4b7d805c593b5f47ecd29821e98d81e484d03abaa0edb95f
     ;;
   aarch64)
     target=aarch64-unknown-linux-gnu
-    checksum=7bf131ca5389b07a4f10c182bcf8a5ad339d64408b6f0d8f6834a0bd6120a06a
+    checksum=6931b234914fa9be8686f46bd1ce71358b4be6d4cd3ce6b7082bec2313e59a8e
     ;;
   *)
     echo "cargo-cyclonedx has no reviewed release binary for $(uname -m)" >&2

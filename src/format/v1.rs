@@ -58,15 +58,14 @@ pub(crate) struct Layout {
     pub(crate) function_info_offset: usize,
 }
 
-pub(crate) fn detect_endian(bytes: &[u8]) -> Result<Endian> {
-    let magic_bytes: [u8; 4] = bytes
-        .get(..4)
-        .and_then(|prefix| <[u8; 4]>::try_from(prefix).ok())
-        .ok_or(Error::UnexpectedEof {
+pub(crate) const fn detect_endian(bytes: &[u8]) -> Result<Endian> {
+    let Some(&magic_bytes) = bytes.first_chunk::<4>() else {
+        return Err(Error::UnexpectedEof {
             offset: 0,
             needed: 4,
             remaining: bytes.len(),
-        })?;
+        });
+    };
     let host_value = u32::from_ne_bytes(magic_bytes);
     if host_value == GSYM_MAGIC {
         Ok(Endian::native())
@@ -143,48 +142,34 @@ impl Header {
         Ok(output.into_inner())
     }
 
-    pub(crate) fn layout(&self, input_len: usize) -> Result<Layout> {
+    // Keep the arithmetic errors as field names. Rust 1.101 otherwise drops
+    // a full Error at each successful step of a header read.
+    fn table_offsets(&self) -> std::result::Result<Layout, &'static str> {
         let address_offsets_start = align_up(HEADER_SIZE, usize::from(self.address_offset_size))
-            .ok_or(Error::Overflow("v1 address-table alignment"))?;
-        let address_offsets_size = usize::try_from(self.address_count)
-            .map_err(|_| Error::Overflow("v1 address count"))?
+            .ok_or("v1 address-table alignment")?;
+        let count = usize::try_from(self.address_count).map_err(|_| "v1 address count")?;
+        let address_offsets_size = count
             .checked_mul(usize::from(self.address_offset_size))
-            .ok_or(Error::Overflow("v1 address-table size"))?;
+            .ok_or("v1 address-table size")?;
         let address_offsets_end = address_offsets_start
             .checked_add(address_offsets_size)
-            .ok_or(Error::Overflow("v1 address-table end"))?;
+            .ok_or("v1 address-table end")?;
         let address_info_start =
-            align_up(address_offsets_end, 4).ok_or(Error::Overflow("v1 address-info alignment"))?;
-        let address_info_size = usize::try_from(self.address_count)
-            .map_err(|_| Error::Overflow("v1 address count"))?
+            align_up(address_offsets_end, 4).ok_or("v1 address-info alignment")?;
+        let address_info_size = count
             .checked_mul(usize::from(ADDRESS_INFO_OFFSET_SIZE))
-            .ok_or(Error::Overflow("v1 address-info table size"))?;
+            .ok_or("v1 address-info table size")?;
         let address_info_end = address_info_start
             .checked_add(address_info_size)
-            .ok_or(Error::Overflow("v1 address-info table end"))?;
-        let file_table_offset =
-            align_up(address_info_end, 4).ok_or(Error::Overflow("v1 file-table alignment"))?;
-        let string_start = usize::try_from(self.string_table_offset)
-            .map_err(|_| Error::Overflow("v1 string-table offset"))?;
+            .ok_or("v1 address-info table end")?;
+        let file_table_offset = align_up(address_info_end, 4).ok_or("v1 file-table alignment")?;
+        let string_start =
+            usize::try_from(self.string_table_offset).map_err(|_| "v1 string-table offset")?;
         let string_end = string_start
             .checked_add(
-                usize::try_from(self.string_table_size)
-                    .map_err(|_| Error::Overflow("v1 string-table size"))?,
+                usize::try_from(self.string_table_size).map_err(|_| "v1 string-table size")?,
             )
-            .ok_or(Error::Overflow("v1 string-table end"))?;
-        if file_table_offset > string_start {
-            return Err(Error::InvalidFormat(
-                "v1 string table overlaps fixed tables",
-            ));
-        }
-        if string_end > input_len {
-            return Err(Error::SectionOutOfBounds {
-                section_type: 3,
-                offset: u64::from(self.string_table_offset),
-                size: u64::from(self.string_table_size),
-                input_len,
-            });
-        }
+            .ok_or("v1 string-table end")?;
         Ok(Layout {
             address_offsets: address_offsets_start..address_offsets_end,
             address_info_offsets: address_info_start..address_info_end,
@@ -192,6 +177,24 @@ impl Header {
             string_table: string_start..string_end,
             function_info_offset: string_end,
         })
+    }
+
+    pub(crate) fn layout(&self, input_len: usize) -> Result<Layout> {
+        let layout = self.table_offsets().map_err(Error::Overflow)?;
+        if layout.file_table_offset > layout.string_table.start {
+            return Err(Error::InvalidFormat(
+                "v1 string table overlaps fixed tables",
+            ));
+        }
+        if layout.string_table.end > input_len {
+            return Err(Error::SectionOutOfBounds {
+                section_type: 3,
+                offset: u64::from(self.string_table_offset),
+                size: u64::from(self.string_table_size),
+                input_len,
+            });
+        }
+        Ok(layout)
     }
 }
 
