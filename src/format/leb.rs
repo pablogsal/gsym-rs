@@ -126,15 +126,26 @@ pub(crate) fn read_sleb(cursor: &mut Cursor<'_>) -> Result<i64> {
     let first = cursor
         .read_u8()
         .map_err(|error| map_sleb_eof(error, start))?;
-    if first & 0x80 == 0 {
-        let value = i64::from(first);
-        return Ok(if first & 0x40 == 0 {
-            value
-        } else {
-            value.wrapping_sub(0x80)
-        });
+    if first < 0x80 {
+        return Ok(signed_group(first));
+    }
+    if let Some(&second) = cursor.remaining_bytes().first()
+        && second < 0x80
+    {
+        cursor.take_array::<1>()?;
+        return Ok(i64::from(first & 0x7f) | (signed_group(second) << 7));
     }
     read_sleb_tail(cursor, MAXIMUM_BITS, start, first)
+}
+
+// Only the final seven-bit group supplies the sign.
+fn signed_group(byte: u8) -> i64 {
+    let value = i64::from(byte);
+    if byte & 0x40 == 0 {
+        value
+    } else {
+        value.wrapping_sub(0x80)
+    }
 }
 
 /// Reads a signed LEB128 value that must fit in `bits` bits.

@@ -1,4 +1,5 @@
-use crate::endian::Endian;
+use crate::endian::{Encoder, Endian};
+use crate::format::leb::write_sleb;
 use crate::format::line;
 use crate::model::LineEntry;
 use proptest::prelude::*;
@@ -53,6 +54,30 @@ proptest! {
         prop_assert_eq!(crate::format::leb::read_sleb(&mut cursor).unwrap(), low);
         prop_assert_eq!(crate::format::leb::read_sleb(&mut cursor).unwrap(), high);
         prop_assert_eq!(line::decode(&bytes, Endian::Little, 0).unwrap(), lines);
+    }
+}
+
+#[test]
+fn special_opcodes_preserve_wide_line_ranges() {
+    for maximum in [0, 1, 14, 250, 251, 254, 255, 256, i64::MAX] {
+        let range = u64::try_from(maximum).unwrap() + 1;
+        for opcode in 4..=u8::MAX {
+            let mut program = Encoder::new(Endian::Little);
+            write_sleb(&mut program, 0);
+            write_sleb(&mut program, maximum);
+            program.write_bytes(&[1, opcode, 0]);
+
+            let adjusted = u64::from(opcode - 4);
+            let expected = LineEntry {
+                address: adjusted / range,
+                file: 1.into(),
+                line: 1 + u32::try_from(adjusted % range).unwrap(),
+            };
+            assert_eq!(
+                line::decode(program.as_slice(), Endian::Little, 0).unwrap(),
+                [expected]
+            );
+        }
     }
 }
 
