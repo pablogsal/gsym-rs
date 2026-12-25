@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.2 - 2026-12-25
+
+### Performance
+
+- Avoid a second pass over DWARF entries and reuse address range storage across inline calls.
+- Release each function after encoding it and use binary search to find the enclosing inline range.
+- Let `Gsym::verify` check line, inline and call-site records without building a function tree.
+- Skip unused inline names and decode short line deltas directly during address lookup.
+
+### Fixed
+
+- Keep the parent DWARF sections available while `gimli` 0.34.1 reads a separate `.dwo` file.
+
+### Dependencies
+
+- Update `object` to 0.41.1 and `mimalloc` to 3.7.3. The minimum Rust version remains 1.88.
+- Update the locked versions of `serde_json` and `url` to 1.0.157 and 2.5.9.
+
 ## 0.2.1 - 2026-10-02
 
 ### Performance

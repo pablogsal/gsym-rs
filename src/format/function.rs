@@ -610,6 +610,21 @@ fn encode_merged_into(
     Ok(())
 }
 
+pub(crate) struct CallSiteHeader {
+    pub(crate) return_offset: u64,
+    pub(crate) flags: u8,
+    pub(crate) regex_count: usize,
+}
+
+pub(crate) fn read_call_site_header(cursor: &mut Cursor<'_>) -> Result<CallSiteHeader> {
+    Ok(CallSiteHeader {
+        return_offset: cursor.read_u64()?,
+        flags: cursor.read_u8()?,
+        regex_count: usize::try_from(cursor.read_u32()?)
+            .map_err(|_| Error::Overflow("call-site regex count"))?,
+    })
+}
+
 fn decode_call_sites(
     bytes: &[u8],
     endian: Endian,
@@ -626,10 +641,11 @@ fn decode_call_sites(
     }
     let mut call_sites = Vec::with_capacity(count);
     for _ in 0..count {
-        let return_offset = cursor.read_u64()?;
-        let flags = cursor.read_u8()?;
-        let regex_count = usize::try_from(cursor.read_u32()?)
-            .map_err(|_| Error::Overflow("call-site regex count"))?;
+        let CallSiteHeader {
+            return_offset,
+            flags,
+            regex_count,
+        } = read_call_site_header(&mut cursor)?;
         if regex_count > cursor.remaining() / string_offset_width(string_offset_size)? {
             return Err(Error::InvalidFormat(
                 "call-site regex count exceeds remaining input",

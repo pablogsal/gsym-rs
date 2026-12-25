@@ -1,6 +1,8 @@
 use super::{FunctionRef, owned};
 use crate::endian::Cursor;
-use crate::format::function::{EncodedFunction, InfoType, RecordSet, read_inline_header};
+use crate::format::function::{
+    EncodedFunction, InfoType, RecordSet, read_call_site_header, read_inline_header,
+};
 use crate::format::line;
 use crate::{AddressRange, Result};
 
@@ -55,7 +57,21 @@ fn check_records(
                     return None;
                 }
             }
-            InfoType::CallSite | InfoType::Merged | InfoType::Unknown(_) => return None,
+            InfoType::CallSite => {
+                let count = cursor.read_u32().ok()?;
+                for _ in 0..count {
+                    let site = read_call_site_header(&mut cursor).ok()?;
+                    if !range.is_empty() && site.return_offset >= range.size() {
+                        return None;
+                    }
+                    for _ in 0..site.regex_count {
+                        let offset = cursor.read_uint(reference.layout.string_offset_size).ok()?;
+                        reference.string(offset).ok()?;
+                    }
+                }
+                cursor.is_empty().then_some(())?;
+            }
+            InfoType::Merged | InfoType::Unknown(_) => return None,
         }
     }
     Some(())
@@ -111,8 +127,8 @@ fn check_inline(
 #[cfg(test)]
 mod tests {
     use crate::{
-        AddressRange, Endian, FileEntry, Function, Gsym, GsymBuilder, GsymVersion, InlineNode,
-        LineEntry,
+        AddressRange, CallSite, CallSiteFlags, Endian, FileEntry, Function, Gsym, GsymBuilder,
+        GsymVersion, InlineNode, LineEntry,
     };
 
     fn image(version: GsymVersion, endian: Endian) -> Vec<u8> {
@@ -133,6 +149,18 @@ mod tests {
                     children: vec![leaf(112, 117), leaf(150, 155)],
                     ..InlineNode::default()
                 }),
+                call_sites: vec![
+                    CallSite {
+                        return_offset: 0,
+                        flags: CallSiteFlags::INTERNAL,
+                        match_regex: Vec::new(),
+                    },
+                    CallSite {
+                        return_offset: 99,
+                        flags: CallSiteFlags::EXTERNAL,
+                        match_regex: vec![b"callee".to_vec(), b"other.*".to_vec()],
+                    },
+                ],
                 ..Function::new(range, b"outer")
             })
             .unwrap();
