@@ -1,6 +1,6 @@
 use crate::endian::{Cursor, Endian};
 use crate::error::{Error, Result};
-use crate::format::function::{InfoType, check_inline_depth};
+use crate::format::function::{InfoType, check_inline_depth, read_call_site_header};
 use crate::format::leb::read_uleb;
 use crate::format::line;
 use crate::model::{FileIndex, LineEntry, Lookup, LookupFrame};
@@ -518,12 +518,10 @@ fn read_call_site_patterns<'data, D: AsRef<[u8]>>(
     let mut cursor = Cursor::new(payload, endian);
     let count = cursor.read_u32()?;
     for _ in 0..count {
-        let candidate = cursor.read_u64()?;
-        let _flags = cursor.read_u8()?;
-        let regex_count = cursor.read_u32()?;
-        for _ in 0..regex_count {
+        let site = read_call_site_header(&mut cursor)?;
+        for _ in 0..site.regex_count {
             let offset = cursor.read_uint(string_offset_size)?;
-            if candidate == return_offset {
+            if site.return_offset == return_offset {
                 output.push(gsym.string(offset)?);
             }
         }

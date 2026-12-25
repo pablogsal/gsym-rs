@@ -6,7 +6,7 @@
 
 - Avoid a second pass over DWARF entries and reuse address range storage across inline calls.
 - Release each function after encoding it and use binary search to find the enclosing inline range.
-- Let `Gsym::verify` check line and inline records without building a function tree.
+- Let `Gsym::verify` check line, inline and call-site records without building a function tree.
 - Skip unused inline names and decode short line deltas directly during address lookup.
 
 ### Fixed
